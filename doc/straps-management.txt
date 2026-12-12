@@ -1,0 +1,26 @@
+*straps-management.txt*  Straps update notifications
+
+                                                        *straps-management*
+Straps users can check installed plugins for newer default branch commits.
+Each check sends repository names and installed commit hashes to GitHub.
+Use your plugin manager to install updates.
+
+Setup >lua
+    require('straps_management').setup({
+      auto_check = true,
+      interval = 86400,
+      revisions = {},
+      hint = 'Update the flake input and rebuild.',
+    })
+<
+Set auto_check to false to disable automatic checks. The interval sets the
+minimum seconds between automatic attempts in interactive sessions.
+For Nixvim and other managers, map official plugin names to full commit hashes
+in revisions. Set hint to the update instructions for those entries.
+
+                                                          *:StrapsUpdates*
+:StrapsUpdates          Check now, ignoring the interval. Show updates and
+                        manager instructions or report skipped checks and
+                        errors. Automatic checks omit skips and errors.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
