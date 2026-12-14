@@ -1,31 +1,53 @@
 # straps-management
 
-Straps users get one Neovim notification when GitHub has newer commits for installed Straps plugins. Use your plugin manager to review and install updates.
+Checks GitHub for newer commits of Straps and the extensions it knows about, and tells you which to update. An extension for [Straps](https://github.com/ducharmemp/straps).
 
-**Each check sends repository names and installed commit hashes to GitHub.** The plugin uses curl without credentials. GitHub rate limits apply. Install Neovim 0.11 or newer and curl. Git checkout discovery also requires Git.
+```text
+Straps updates available: straps, straps-suite
+:Lazy
+```
 
-## lazy.nvim
+You get one Neovim notification when an update exists, with the command your plugin manager uses to install it. Nothing updates on its own: you review and install the update with your plugin manager. straps-management does not check straps-tables or straps-render.nvim; see `:help straps-management-discovery`.
+
+**On each check, straps-management sends repository names and installed commit hashes to GitHub (`api.github.com`).** Standalone installs check automatically, at most once a day; straps-suite turns that off. curl sends no credentials, so the checks need no GitHub account and cost nothing. GitHub limits how many requests it answers from one IP address without an account. See `:help straps-management-data`.
+
+## Requirements
+
+Neovim 0.11 or newer, curl, and Git for lazy.nvim and vim.pack checkouts (the Git clones those managers keep). straps-management does not load Straps, so it runs without Straps installed.
+
+## Install
+
+Included in [straps-suite](https://github.com/ducharmemp/straps-suite) as `extensions.management`. straps-suite turns automatic checks off; run `:StrapsUpdates` to check.
+
+## Quick start
+
+Run `:StrapsUpdates`. Expect one of these results:
+
+- A list of updates.
+- "Straps plugins are up to date."
+- "Straps update check incomplete." with the skipped repositories and failures.
+- "No eligible Straps plugins found." when discovery finds no installed Straps repository (`:help straps-management-discovery`).
+
+Standalone installs also check on their own: 1.5 seconds after `setup()` and then hourly, each time only if a UI is attached and the last check is older than a day.
+
+## Standalone install
+
+Use these setups only when straps-suite does not supply management.
+
+lazy.nvim:
 
 ```lua
 { 'ducharmemp/straps-management', lazy = false, main = 'straps_management', opts = {} }
 ```
 
-Open `:Lazy` to review plugins. `:Lazy update` updates plugins across your configuration.
-
-## vim.pack (Neovim 0.12+)
+vim.pack (requires Neovim 0.12):
 
 ```lua
 vim.pack.add({ 'https://github.com/ducharmemp/straps-management' })
 require('straps_management').setup()
 ```
 
-Run `:lua vim.pack.update()` to review updates.
-
-## Nixvim
-
-If your straps-suite version includes management, configure `plugins.straps-suite.settings.extensions.management` there. The suite defaults to manual checks. Use the following standalone setup only when the suite does not supply management.
-
-Add `inputs.straps-management = { url = "github:ducharmemp/straps-management"; flake = false; };` to your flake. In a Nixvim module with `inputs` and `pkgs` in scope, add:
+Nixvim: the repository has no flake. Add `inputs.straps-management = { url = "github:ducharmemp/straps-management"; flake = false; };` to your flake. In a Nixvim module with `inputs` and `pkgs` in scope, add:
 
 ```nix
 {
@@ -38,7 +60,7 @@ Add `inputs.straps-management = { url = "github:ducharmemp/straps-management"; f
   extraConfigLua = ''
     require('straps_management').setup({
       revisions = {
-        ['straps-suite'] = '${inputs.straps-suite.rev}',
+        straps = '${inputs.straps.rev}',
         ['straps-management'] = '${inputs.straps-management.rev}',
       },
     })
@@ -46,18 +68,20 @@ Add `inputs.straps-management = { url = "github:ducharmemp/straps-management"; f
 }
 ```
 
-The suite pins its dependencies. Track the suite input as a unit. For standalone inputs, replace the suite entry with entries such as `straps = '${inputs.straps.rev}'`. Run `nix flake update straps-suite` for a suite update, then rebuild.
+Nixvim installs have no checkout to read, so `revisions` maps a repository name to its installed commit. The example covers Straps and straps-management; add one entry for each other Straps input you install. The `straps` line assumes a `straps` flake input; delete it if your flake has none.
 
-## Check the installation
+## Configuration
 
-Run `:StrapsUpdates`. Expect a list of updates, confirmation that plugins are current, or details about skipped plugins and failures. See `:help straps-management` for options.
+- `auto_check = false` turns off automatic checks.
+- `interval` sets the minimum seconds between automatic checks (default `86400`).
+- `revisions` maps repository names to installed commits for managers that straps-management cannot read.
 
-Interactive sessions check 1.5 seconds after setup and revisit the schedule each hour or each interval, whichever comes first. The default interval between attempts is 86400 seconds. Set `auto_check = false` for manual checks or `interval` to a positive integer in seconds. Automatic checks suppress errors. The plugin stores the last attempt time in `stdpath('state')/straps-management/last-check`.
+See `:help straps-management` for every option.
 
-Discovery reads active vim.pack specs and installed lazy.nvim specs for known `ducharmemp` repositories on GitHub. It skips explicit branch and version selections, pins and local lazy.nvim overrides. The plugin compares checkout HEAD against GitHub's default branch. It reports updates when the upstream history extends the installed commit.
+## Documentation
 
-For other managers, pass `revisions = { straps = installed_commit }` and `hint = 'Run your manager’s update command.'` to setup. Supply full 40-digit hexadecimal commits for official repositories that follow the default branch. The plugin trusts explicit entries. It skips conflicting revisions for the same repository.
+`:help straps-management` covers `:StrapsUpdates`, the options, the check schedule, which repositories it finds and troubleshooting.
 
-## Tests
+## Development
 
-Run `nvim --headless -u NONE -l tests/run.lua` from the plugin directory. Expect the assertion and counterfactual checks to pass without network access.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the test command.
