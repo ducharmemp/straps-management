@@ -59,7 +59,7 @@ vim.pack (requires Neovim 0.12): >lua
 <
 Run `:lua vim.pack.update()` to review updates.
 
-Nixvim: the repository has no flake. Add this input to your flake: >nix
+Nixvim: the repository has no Nixvim module. Add this flake input: >nix
     inputs.straps-management = {
       url = "github:ducharmemp/straps-management";
       flake = false;
@@ -140,9 +140,15 @@ interval ~
                                                  *straps-management-revisions*
 revisions ~
     Table, default `{}`. Maps official repository names, such as `straps`
-    or `straps-management`, to full 40-digit hexadecimal commits. Use it for
+    or `straps-management`, to full 40-digit hexadecimal commits. The Nix
+    package names `straps.nvim` and `straps-render` also work, for `straps`
+    and `straps-render.nvim`. Use this option for
     Nixvim and for plugin managers that straps-management cannot read.
     Supply commits for official repositories that follow the default branch.
+    With straps-suite, set `extensions.management.revisions` instead, and
+    read |straps-suite-management| first: the suite's Nixvim module stops
+    supplying the suite's own commit when you set any `revisions`, so
+    include `['straps-suite']` or the suite is no longer checked.
     The extension trusts explicit entries. Example: >lua
     require('straps_management').setup({
       revisions = { straps = installed_commit },
@@ -178,10 +184,33 @@ history extends the installed commit.
 
 Known repositories: `straps`, `straps-buff`, `straps-chartifier`,
 `straps-classifier`, `straps-diagrams`, `straps-divergent`,
-`straps-exoskeleton`, `straps-eyecandy`, `straps-kagi`, `straps-management`,
-`straps-messaging`, `straps-recipes`, `straps-related`, `straps-renamer` and
-`straps-suite`. straps-tables and straps-render.nvim are not on this list,
-so the extension does not check them.
+`straps-everything`, `straps-exoskeleton`, `straps-eyecandy`, `straps-kagi`,
+`straps-management`, `straps-messaging`, `straps-precedent`,
+`straps-recipes`, `straps-related`, `straps-renamer`, `straps-render.nvim`,
+`straps-suite` and `straps-tables`.
+
+|:StrapsUpdates| also names two groups of plugins that it does not check:
+- lazy.nvim and active vim.pack plugins whose source is not the HTTPS or SSH
+  URL of a known repository, such as a fork, a local directory or an
+  `http://` URL;
+- directories on 'runtimepath' without an active vim.pack or lazy.nvim entry,
+  such as Nix and native packages (|packages|). It finds them by directory
+  name and sends no request for them.
+
+Both groups contain only names that are `straps` or start with `straps-` or
+`straps.`. A Nix store directory with another name, such as
+`<hash>-vimplugin-straps-kagi`, is not found. A `revisions` entry of the same
+name removes the plugin from the list, and the extension then checks that
+commit. The list shows the Nix packages `straps.nvim` and `straps-render` as
+`straps` and `straps-render.nvim`. Inactive vim.pack plugins are not listed
+unless they are on 'runtimepath'.
+
+When an active vim.pack entry or a lazy.nvim entry lists an installed plugin
+and another directory of the same plugin is on 'runtimepath', |:StrapsUpdates|
+lists that directory as a second copy. If the extension reads the managed
+checkout's commit, do not add the second copy's commit to `revisions`: two
+different commits conflict. If the entry is pinned or a fork, `revisions` can
+hold the second copy's commit, and the extension then checks that commit.
 
 Discovery skips:
 - explicit branch, tag, commit and version selections, and pins;
@@ -208,12 +237,24 @@ Local data: the last attempt time, in
 ==============================================================================
 9. TROUBLESHOOTING                         *straps-management-troubleshooting*
 
-|:StrapsUpdates| lists one problem per repository:
+|:StrapsUpdates| lists these problems:
 
     skipped by manager settings   the spec selects a branch, tag, commit,
                                   version or pin, or the lazy.nvim plugin
                                   is a `dev`, local or uninstalled one;
                                   see |straps-management-discovery|
+    not checked; its source is    the plugin is a fork, a local directory,
+    not the HTTPS or SSH URL of   a newer extension or uses an `http://`
+    a known repository            URL; see |straps-management-discovery|
+    Not checked, commit unknown   Nix or a native package installed these
+                                  plugins; add their commits to
+                                  |straps-management-revisions|
+    Not checked, second copy on   an active vim.pack entry or a lazy.nvim
+    runtimepath                   entry lists this plugin, and another
+                                  directory of the same plugin is on
+                                  'runtimepath'; remove one of them
+    Not checked, not a known      directories on 'runtimepath' with a Straps
+    repository                    name that `revisions` does not accept
     missing checkout              the plugin directory has no `.git`
     Git could not read HEAD       `git rev-parse` failed or timed out
     conflicting revisions         two sources gave different commits

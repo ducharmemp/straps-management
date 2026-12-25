@@ -60,6 +60,8 @@ vim.system = function(cmd, _, finish)
   finish(response)
 end
 local m = require('straps_management')
+vim.o.runtimepath = vim.env.VIMRUNTIME
+vim.o.packpath = vim.env.VIMRUNTIME
 local function notice()
   vim.wait(1000, function() return #notices > 0 end)
   return table.remove(notices, 1) or ''
@@ -80,6 +82,8 @@ check(text:find(expect(':Lazy', ':Other'), 1, true), 'lazy hint')
 check(text:find(expect(':lua vim.pack.update()', ':Pack'), 1, true), 'pack hint')
 check(not text:find(expect('straps-related', 'straps-kagi'), 1, true), 'ignore inactive plugin')
 check(text:find(expect('straps-buff: skipped', 'straps-buff: checked'), 1, true), 'report pinned spec')
+check(text:find(expect('\nstraps-relay: not checked', '\nstraps-relay: skipped'), 1, true), 'name an installed plugin that is not known')
+check(text:find(expect('\nstraps: not checked', '\nstraps: skipped'), 1, true), 'name a fork')
 m.setup()
 timer()
 vim.wait(20)
@@ -141,6 +145,122 @@ vim.wait(20)
 timer()
 vim.wait(20)
 check(#requests == before + expect(1, 2), 'failed write retains interval in memory')
+lazy.plugins, notices = {}, {}
+for _, name in ipairs({ 'straps-tables', 'straps-everything', 'straps-precedent', 'straps-render.nvim' }) do add(src .. name, {}) end
+response = { code = 0, stdout = '{"status":"ahead"}' }
+m.setup({ auto_check = false })
+vim.cmd.StrapsUpdates()
+text = notice()
+check(text:find(expect('available: straps-everything, straps-precedent, straps-render.nvim, straps-tables\n', 'available: straps-tables'), 1, true),
+  'check the four added repositories')
+check(vim.iter(requests):any(function(url)
+  return url:find('/ducharmemp/' .. expect('straps-render.nvim', 'straps-render') .. '/compare/' .. sha, 1, true) ~= nil
+end), 'request a repository with a dot in its name')
+lazy.plugins = {}
+add(nil, {})
+lazy.plugins[1].dir = root .. '/straps-local'
+vim.fn.mkdir(lazy.plugins[1].dir, 'p')
+add(src .. 'straps-absent', {})
+lazy.plugins[2].dir = root .. '/missing'
+add(src .. 'unrelated', {})
+add('https://token@example.com/fork/strapscli', {})
+vim.cmd.StrapsUpdates()
+text = notice()
+check(text == expect('Straps update check incomplete.\nstraps-local: not checked; its source is not the HTTPS or SSH URL of a known repository',
+  'No eligible Straps plugins found.'), 'name a local plugin and omit uninstalled and unrelated ones')
+m.setup({ auto_check = false, revisions = { ['straps-suite'] = sha } })
+lazy.plugins = {}
+add('https://github.com/fork/straps-suite', {})
+vim.cmd.StrapsUpdates()
+text = notice()
+check(text:find(expect('available: straps-suite', 'not checked'), 1, true) and not text:find('not checked', 1, true),
+  'accept a revision for a fork')
+lazy.plugins = {}
+add('http://github.com/ducharmemp/straps-kagi', {})
+vim.cmd.StrapsUpdates()
+check(notice():find('\nstraps-kagi: not checked; its source is not the ' .. expect('HTTPS or SSH', 'HTTP') .. ' URL of a known repository', 1, true),
+  'say why an http source is not checked')
+local site = root .. '/site'
+for _, name in ipairs({ 'straps-tables', 'straps-native', 'straps.dotted', 'strapscli', 'other', 'straps-suite', 'straps-managed' }) do
+  vim.fn.mkdir(site .. '/pack/nix/start/' .. name .. '/after', 'p')
+end
+vim.uv.fs_symlink(site .. '/pack/nix/start/straps-managed', root .. '/link')
+vim.o.runtimepath = site .. ',' .. vim.env.VIMRUNTIME
+vim.o.packpath = vim.o.runtimepath
+lazy.plugins = {}
+add('https://github.com/fork/unrelated', {})
+lazy.plugins[1].dir = root .. '/link'
+m.setup({ auto_check = false, revisions = { ['straps-suite'] = sha } })
+before = #requests
+vim.cmd.StrapsUpdates()
+text = notice()
+local advice = '\nAdd their commits to `revisions`: see :help straps-management-revisions'
+check(text:find(expect('\nNot checked, commit unknown: straps-tables' .. advice, 'commit unknown: straps-suite'), 1, true),
+  'name an unmanaged known plugin and the next step')
+check(text:find(expect('\nNot checked, not a known repository: straps-native, straps.dotted', 'straps-managed'), 1, true),
+  'name unmanaged unknown plugins on one line')
+check(not text:find(expect('straps-managed', 'straps-native'), 1, true), 'omit a directory that a manager lists')
+check(#requests == before + expect(1, 4) and requests[#requests]:find('/straps-suite/', 1, true), 'request nothing for them')
+lazy.plugins = {}
+m.setup({ auto_check = false })
+vim.cmd.StrapsUpdates()
+text = notice()
+check(vim.startswith(text, expect('Straps update check incomplete.\nNot checked, commit unknown: straps-suite, straps-tables' .. advice, 'No eligible')),
+  'report an incomplete check when no manager lists a plugin')
+for _, name in ipairs({ 'straps.nvim', 'straps-render' }) do vim.fn.mkdir(site .. '/packages/' .. name, 'p') end
+vim.o.packpath = vim.env.VIMRUNTIME
+vim.o.runtimepath = site .. '/packages/straps.nvim,' .. site .. '/packages/straps-render,' .. vim.env.VIMRUNTIME
+vim.cmd.StrapsUpdates()
+check(notice():find(expect('commit unknown: straps, straps-render.nvim\n', 'commit unknown: straps.nvim'), 1, true),
+  'list Nix packages by repository name')
+response = { code = 0, stdout = '{"status":"identical"}' }
+for _, revisions in ipairs({ { straps = sha, ['straps-render.nvim'] = sha }, { ['straps.nvim'] = sha, ['straps-render'] = sha } }) do
+  m.setup({ auto_check = false, revisions = revisions })
+  before = #requests
+  vim.cmd.StrapsUpdates()
+  check(notice() == expect('Straps plugins are up to date.', 'Straps update check incomplete.'), 'accept both names of a Nix package')
+  check(requests[before + 1]:find('/ducharmemp/' .. expect('straps/', 'straps.nvim/'), 1, true)
+    and requests[before + 2]:find('/ducharmemp/' .. expect('straps-render.nvim/', 'straps-render/'), 1, true), 'request the repository names')
+end
+local copy = '\nNot checked, second copy on runtimepath: straps (' .. vim.fn.fnamemodify(site, ':~') .. '/packages/straps.nvim)'
+for _, manager in ipairs({ 'lazy.nvim', 'vim.pack' }) do
+  if manager == 'lazy.nvim' then
+    add(src .. 'straps', {})
+  else
+    lazy.plugins = {}
+    vim.pack = { get = function() return { pack('straps') } end }
+  end
+  response = { code = 0, stdout = '{"status":"ahead"}' }
+  for _, revisions in ipairs({ {}, { ['straps-render'] = sha, straps = sha } }) do
+    m.setup({ auto_check = false, revisions = revisions })
+    vim.cmd.StrapsUpdates()
+    text = notice()
+    check(text:find('available: straps', 1, true) and text:find(copy .. expect('', 'x'), 1, true), 'name a second copy beside ' .. manager)
+    check(not text:find(expect('commit unknown: straps\n', 'available'), 1, true) and not text:find('unknown: straps,', 1, true),
+      'give no revisions advice for a second copy beside ' .. manager)
+  end
+end
+vim.pack = nil
+for _, entry in ipairs({ { src .. 'straps', { pin = true } }, { 'https://github.com/fork/straps', {} } }) do
+  lazy.plugins = {}
+  add(entry[1], vim.deepcopy(entry[2]))
+  m.setup({ auto_check = false, revisions = { ['straps-render'] = sha } })
+  vim.cmd.StrapsUpdates()
+  check(notice():find(copy .. expect('', 'x'), 1, true), 'name a second copy beside an entry without a commit')
+  m.setup({ auto_check = false, revisions = { ['straps-render'] = sha, straps = sha } })
+  vim.cmd.StrapsUpdates()
+  text = notice()
+  check(text:find('available: straps', 1, true) and not text:find(expect('second copy', 'available'), 1, true),
+    'omit the second-copy line when revisions checks that copy')
+end
+lazy.plugins = {}
+m.setup({ auto_check = false, revisions = { straps = sha, ['straps.nvim'] = expect(stale, sha) } })
+vim.cmd.StrapsUpdates()
+check(notice():find('straps: conflicting revisions', 1, true), 'report different commits under the two names')
+vim.o.runtimepath = vim.env.VIMRUNTIME
+m.setup({ auto_check = false, revisions = expect({}, { straps = sha }) })
+vim.cmd.StrapsUpdates()
+check(notice() == 'No eligible Straps plugins found.', 'say so when nothing is installed')
 vim.fn.delete(root, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')
 print('passed ' .. count)

@@ -25,7 +25,7 @@ local function report(manual, count, updates, hints, problems)
     vim.list_extend(lines, vim.fn.sort(vim.tbl_keys(hints)))
   elseif not manual then
     return
-  elseif count == 0 then
+  elseif count == 0 and #problems == 0 then
     table.insert(lines, 'No eligible Straps plugins found.')
   elseif #problems == 0 then
     table.insert(lines, 'Straps plugins are up to date.')
